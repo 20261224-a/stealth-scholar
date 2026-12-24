@@ -12,6 +12,8 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.css">
     <script src="https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/chessboard-1.0.0.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+    <!-- 👇 追加: グラフ描画用の Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
     
     <script>
         tailwind.config = {
@@ -51,6 +53,13 @@
             width: 100%; height: 4px; cursor: pointer; background: #475569; border-radius: 2px;
         }
         input[type=range]:focus { outline: none; }
+        
+        /* 形勢ゲージ（縦型バー） */
+        #eval-bar-wrap { position: relative; width: 16px; background-color: #1e293b; border-radius: 4px; overflow: hidden; display: flex; flex-direction: column-reverse; border: 1px solid #334155; }
+        #eval-bar-fill { width: 100%; background-color: #f1f5f9; transition: height 0.4s ease-out, background-color 0.3s; }
+        
+        /* 盤面エディタ（予備の駒置き場）の調整 */
+        .spare-pieces-7492f { display: flex; justify-content: space-around; padding: 4px 0; background: #1e293b; border-radius: 8px; margin: 4px 0; }
     </style>
 </head>
 <body class="flex flex-col h-screen overflow-hidden dark">
@@ -89,63 +98,51 @@
     <!-- ========================================== -->
     <div id="screen-home" class="flex-1 overflow-y-auto p-4 md:p-6 w-full max-w-md mx-auto flex flex-col gap-6">
         
-        <!-- 戦績サマリー -->
+        <!-- 戦績グラフ＆サマリー -->
         <div class="bg-darkpanel p-5 rounded-2xl border border-gray-700 shadow-lg">
-            <h2 class="text-xs font-bold text-gray-400 mb-3 flex items-center gap-1">📊 アシスト戦績</h2>
-            <div class="flex justify-between items-end">
+            <h2 class="text-xs font-bold text-gray-400 mb-2 flex items-center gap-1">📊 アシスト戦績＆精度</h2>
+            <div class="flex justify-between items-end mb-4">
                 <div>
-                    <span class="text-3xl font-extrabold text-emerald-400" id="stat-wins">0</span>
-                    <span class="text-sm font-bold text-gray-500 mr-2">勝</span>
-                    <span class="text-xl font-bold text-red-400" id="stat-losses">0</span>
-                    <span class="text-sm font-bold text-gray-500 mr-2">敗</span>
-                    <span class="text-xl font-bold text-gray-400" id="stat-draws">0</span>
-                    <span class="text-sm font-bold text-gray-500">分</span>
+                    <span class="text-3xl font-extrabold text-emerald-400" id="stat-wins">0</span> <span class="text-sm font-bold text-gray-500 mr-2">勝</span>
+                    <span class="text-xl font-bold text-red-400" id="stat-losses">0</span> <span class="text-sm font-bold text-gray-500 mr-2">敗</span>
+                    <span class="text-xl font-bold text-gray-400" id="stat-draws">0</span> <span class="text-sm font-bold text-gray-500">分</span>
+                </div>
+                <div class="text-right">
+                    <p class="text-[10px] text-gray-500 font-bold mb-0.5">AI一致率 (Accuracy)</p>
+                    <p class="text-xl font-extrabold text-indigo-400"><span id="stat-accuracy">0.0</span>%</p>
                 </div>
             </div>
-            <p class="text-[10px] text-gray-500 mt-2">※完全なるローカル環境（ブラウザ内）にのみ保存されます</p>
+            <!-- Chart.js グラフ描画エリア -->
+            <div class="w-full h-32 relative">
+                <canvas id="accuracy-chart"></canvas>
+            </div>
         </div>
 
         <!-- AIエンジン設定 -->
-        <div class="bg-darkpanel p-5 rounded-2xl border border-gray-700 shadow-lg space-y-5">
-            <h2 class="text-xs font-bold text-gray-400 flex items-center gap-1">⚙️ エンジンチューニング (Stockfish)</h2>
-            
+        <div class="bg-darkpanel p-4 rounded-2xl border border-gray-700 shadow-lg space-y-4">
+            <h2 class="text-xs font-bold text-gray-400 flex items-center gap-1">⚙️ AIエンジン (Stockfish)</h2>
             <div>
-                <div class="flex justify-between mb-1">
-                    <label class="text-xs font-bold text-gray-300">思考力 (Skill Level)</label>
-                    <span id="val-skill" class="text-xs font-bold text-emerald-400">20 (最強)</span>
-                </div>
+                <div class="flex justify-between mb-1"><label class="text-xs font-bold text-gray-300">思考力 (Skill)</label><span id="val-skill" class="text-xs font-bold text-emerald-400">20</span></div>
                 <input type="range" id="slider-skill" min="0" max="20" value="20" oninput="updateSliders()">
             </div>
-
             <div>
-                <div class="flex justify-between mb-1">
-                    <label class="text-xs font-bold text-gray-300">思考時間 (ms)</label>
-                    <span id="val-time" class="text-xs font-bold text-emerald-400">3000ms</span>
-                </div>
+                <div class="flex justify-between mb-1"><label class="text-xs font-bold text-gray-300">思考時間</label><span id="val-time" class="text-xs font-bold text-emerald-400">3000ms</span></div>
                 <input type="range" id="slider-time" min="100" max="5000" step="100" value="3000" oninput="updateSliders()">
             </div>
-
             <div>
-                <div class="flex justify-between mb-1">
-                    <label class="text-xs font-bold text-gray-300">人間らしさ (次善手を選ぶ確率)</label>
-                    <span id="val-blunder" class="text-xs font-bold text-yellow-400">10%</span>
-                </div>
+                <div class="flex justify-between mb-1"><label class="text-xs font-bold text-gray-300">人間らしさ(次善手)</label><span id="val-blunder" class="text-xs font-bold text-yellow-400">10%</span></div>
                 <input type="range" id="slider-blunder" min="0" max="50" step="5" value="10" oninput="updateSliders()">
-                <p class="text-[10px] text-gray-500 mt-1">※バレ対策: 数ターンに1回、あえて完璧ではない手を選びます</p>
             </div>
         </div>
 
         <!-- ゲーム開始ボタン -->
-        <div class="grid grid-cols-2 gap-3 mt-2">
-            <button onclick="startGame('white')" class="py-4 bg-gray-100 hover:bg-white text-gray-900 rounded-xl font-extrabold shadow-lg transition flex flex-col items-center justify-center gap-1">
-                <span class="text-xl border border-gray-300 bg-white rounded-sm w-6 h-6 leading-tight text-center">♔</span>
-                先手（白）で開始
-            </button>
-            <button onclick="startGame('black')" class="py-4 bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white rounded-xl font-extrabold shadow-lg transition flex flex-col items-center justify-center gap-1">
-                <span class="text-xl border border-gray-900 bg-black rounded-sm w-6 h-6 leading-tight text-center text-gray-300">♚</span>
-                後手（黒）で開始
-            </button>
+        <div class="grid grid-cols-2 gap-2 mt-1">
+            <button onclick="startGame('white')" class="py-3 bg-gray-100 hover:bg-white text-gray-900 rounded-xl font-extrabold shadow-lg transition flex flex-col items-center justify-center gap-1 text-sm"><span class="text-lg bg-white rounded-sm w-5 h-5 leading-tight text-center">♔</span>先手(白)で開始</button>
+            <button onclick="startGame('black')" class="py-3 bg-gray-800 hover:bg-gray-700 border border-gray-600 text-white rounded-xl font-extrabold shadow-lg transition flex flex-col items-center justify-center gap-1 text-sm"><span class="text-lg bg-black rounded-sm w-5 h-5 leading-tight text-center text-gray-300">♚</span>後手(黒)で開始</button>
         </div>
+        <button onclick="openSetupModal()" class="w-full py-2.5 mt-1 bg-indigo-900/50 hover:bg-indigo-800 text-indigo-300 border border-indigo-700 rounded-xl font-bold shadow-lg transition text-xs flex items-center justify-center gap-2">
+            🧩 途中から開始 (盤面エディタ)
+        </button>
     </div>
 
     <!-- ========================================== -->
@@ -153,12 +150,6 @@
     <!-- ========================================== -->
     <div id="screen-game" class="hidden flex-1 flex flex-col max-w-[450px] mx-auto w-full p-2 h-full">
         
-        <!-- 形勢バー (上部固定) -->
-        <div class="w-full bg-gray-800 border border-gray-700 rounded-xl px-4 py-2.5 flex justify-between items-center mb-3 shadow-md">
-            <span class="text-xs font-bold text-gray-400">形勢 (AI評価)</span>
-            <div id="eval-score" class="font-mono font-bold text-gray-300 tracking-wider">0.00</div>
-        </div>
-
         <div class="flex-1 flex flex-col items-center justify-center min-h-0">
             <!-- 相手（奥側）情報 -->
             <div class="w-full flex justify-between items-end mb-1 px-2">
@@ -166,8 +157,26 @@
                 <span id="turn-indicator-opp" class="text-[10px] bg-red-900/50 text-red-300 px-2 py-0.5 rounded font-bold hidden">相手の入力待ち...</span>
             </div>
 
-            <!-- チェス盤 -->
-            <div id="board" class="w-full aspect-square shadow-2xl rounded overflow-hidden border border-gray-700"></div>
+            <!-- 👇 チェス盤 ＆ 形勢ゲージ（横並び） -->
+            <div class="flex gap-2 w-full justify-center">
+                <!-- 形勢ゲージ (評価値に合わせて高さをJSで変更) -->
+                <div id="eval-bar-wrap" class="h-auto">
+                    <div id="eval-bar-fill" style="height: 50%;"></div>
+                </div>
+                <!-- 盤面 -->
+                <div id="board" class="flex-1 max-w-[400px] aspect-square shadow-2xl rounded overflow-hidden border border-gray-700"></div>
+            </div>
+
+            <!-- 棋譜ナビゲーション ＆ 評価値表示 -->
+            <div class="w-full flex justify-between items-center mt-2 px-2">
+                <div class="flex gap-1">
+                    <button onclick="navigateHistory('start')" class="w-8 h-7 bg-gray-800 hover:bg-gray-700 text-gray-400 rounded shadow border border-gray-700 font-bold text-xs leading-none">|&lt;</button>
+                    <button onclick="navigateHistory('prev')" class="w-8 h-7 bg-gray-800 hover:bg-gray-700 text-gray-400 rounded shadow border border-gray-700 font-bold text-xs leading-none">&lt;</button>
+                    <button onclick="navigateHistory('next')" class="w-8 h-7 bg-gray-800 hover:bg-gray-700 text-gray-400 rounded shadow border border-gray-700 font-bold text-xs leading-none">&gt;</button>
+                    <button onclick="navigateHistory('end')" class="w-8 h-7 bg-gray-800 hover:bg-gray-700 text-gray-400 rounded shadow border border-gray-700 font-bold text-xs leading-none">&gt;|</button>
+                </div>
+                <div id="eval-score" class="font-mono font-bold text-gray-300 tracking-wider text-sm bg-gray-800 px-3 py-1 rounded shadow-inner border border-gray-700">0.00</div>
+            </div>
 
             <!-- 自分（手前）情報 -->
             <div class="w-full flex justify-between items-start mt-2 px-2 mb-3">
@@ -175,15 +184,19 @@
                 <span id="turn-indicator-you" class="text-[10px] bg-emerald-900/50 text-emerald-300 px-2 py-0.5 rounded font-bold hidden">あなたの番です</span>
             </div>
             
-            <!-- コントロールパネル -->
+            <!-- コントロールパネル ＆ 候補手リスト -->
             <div class="w-full bg-darkpanel border border-gray-700 rounded-xl p-3 shadow-inner">
-                <div class="flex justify-between items-center mb-2">
-                    <span class="text-xs font-bold text-gray-400">AIアシスト操作</span>
-                    <button onclick="undoMove()" class="text-xs bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded shadow text-gray-200 transition font-bold">↩️ 待った</button>
+                <div class="flex justify-between items-center mb-1.5">
+                    <span class="text-[10px] font-bold text-gray-400">💡 AI候補手 (Top 3)</span>
                 </div>
-                <div id="ai-log" class="w-full bg-gray-900 text-emerald-400 text-xs font-mono p-2 rounded h-16 overflow-y-auto border border-gray-800 leading-relaxed shadow-inner">
-                    盤面を初期化しました。
+                <!-- 候補手表示エリア -->
+                <div id="candidates-list" class="space-y-1 mb-3">
+                    <div class="flex justify-between items-center bg-gray-800/50 px-2 py-1 rounded border border-gray-700/50 text-xs"><span class="text-gray-500">1. -</span><span class="text-gray-500">-</span></div>
+                    <div class="flex justify-between items-center bg-gray-800/50 px-2 py-1 rounded border border-gray-700/50 text-xs"><span class="text-gray-500">2. -</span><span class="text-gray-500">-</span></div>
+                    <div class="flex justify-between items-center bg-gray-800/50 px-2 py-1 rounded border border-gray-700/50 text-xs"><span class="text-gray-500">3. -</span><span class="text-gray-500">-</span></div>
                 </div>
+
+                <div id="ai-log" class="w-full bg-gray-900 text-emerald-400 text-[11px] font-mono p-2 rounded h-12 overflow-y-auto border border-gray-800 leading-relaxed shadow-inner">盤面を初期化しました。</div>
                 <div class="flex justify-between items-center mt-2 gap-2">
                     <button onclick="endGame('win')" class="flex-1 py-1.5 bg-emerald-600/20 text-emerald-400 border border-emerald-600/50 rounded text-xs font-bold shadow-sm hover:bg-emerald-600/30 transition">🏆 勝ち</button>
                     <button onclick="endGame('draw')" class="flex-1 py-1.5 bg-gray-600/20 text-gray-400 border border-gray-600/50 rounded text-xs font-bold shadow-sm hover:bg-gray-600/30 transition">🤝 引分</button>
@@ -193,6 +206,61 @@
         </div>
     </div>
 
+    <!-- ========================================== -->
+    <!-- 盤面エディタモーダル -->
+    <!-- ========================================== -->
+    <div id="modal-setup" class="hidden fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+        <div class="bg-darkpanel rounded-2xl p-4 w-full max-w-sm border border-gray-600 shadow-2xl flex flex-col max-h-full">
+            <div class="flex justify-between items-center mb-2">
+                <h3 class="text-sm font-bold text-gray-200">🧩 盤面エディタ</h3>
+                <button onclick="closeSetupModal()" class="text-gray-400 hover:text-white text-xl leading-none">&times;</button>
+            </div>
+            
+            <!-- ドラッグ＆ドロップ用ボード -->
+            <div id="setup-board" class="w-full aspect-square border border-gray-700 mx-auto rounded overflow-hidden"></div>
+            
+            <div class="mt-3 space-y-2 overflow-y-auto pr-1 text-xs">
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-gray-800 p-2 rounded border border-gray-700">
+                        <label class="block text-[10px] text-gray-400 mb-1">手番</label>
+                        <select id="setup-turn" class="w-full bg-gray-900 border border-gray-600 rounded px-1 py-0.5 text-gray-200 outline-none"><option value="w">白 (White)</option><option value="b">黒 (Black)</option></select>
+                    </div>
+                    <div class="bg-gray-800 p-2 rounded border border-gray-700">
+                        <label class="block text-[10px] text-gray-400 mb-1">アンパッサン対象マス</label>
+                        <input type="text" id="setup-ep" value="-" class="w-full bg-gray-900 border border-gray-600 rounded px-1 py-0.5 text-gray-200 outline-none placeholder-gray-600" placeholder="例: e3 または -">
+                    </div>
+                </div>
+                
+                <div class="bg-gray-800 p-2 rounded border border-gray-700">
+                    <label class="block text-[10px] text-gray-400 mb-1">キャスリング権</label>
+                    <div class="flex gap-3 text-[10px] text-gray-300">
+                        <label class="flex items-center gap-1"><input type="checkbox" id="setup-wk" checked> 白K側</label>
+                        <label class="flex items-center gap-1"><input type="checkbox" id="setup-wq" checked> 白Q側</label>
+                        <label class="flex items-center gap-1"><input type="checkbox" id="setup-bk" checked> 黒K側</label>
+                        <label class="flex items-center gap-1"><input type="checkbox" id="setup-bq" checked> 黒Q側</label>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-gray-800 p-2 rounded border border-gray-700">
+                        <label class="block text-[10px] text-gray-400 mb-1" title="ポーン移動やキャプチャがない半手数">50手ルール(Halfmove)</label>
+                        <input type="number" id="setup-half" value="0" min="0" class="w-full bg-gray-900 border border-gray-600 rounded px-1 py-0.5 text-gray-200 outline-none">
+                    </div>
+                    <div class="bg-gray-800 p-2 rounded border border-gray-700">
+                        <label class="block text-[10px] text-gray-400 mb-1" title="現在の何手目か">手数(Fullmove)</label>
+                        <input type="number" id="setup-full" value="1" min="1" class="w-full bg-gray-900 border border-gray-600 rounded px-1 py-0.5 text-gray-200 outline-none">
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex gap-2 mt-4 pt-3 border-t border-gray-700">
+                <button onclick="clearSetupBoard()" class="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded shadow text-xs font-bold">クリア</button>
+                <button onclick="resetSetupBoard()" class="px-3 py-2 bg-gray-700 hover:bg-gray-600 text-gray-300 rounded shadow text-xs font-bold">初期配置</button>
+                <button onclick="applySetupBoard()" class="flex-1 py-2 bg-indigo-600 hover:bg-indigo-500 text-white rounded shadow-lg text-xs font-bold transition">この盤面で開始</button>
+            </div>
+        </div>
+    </div>
+    
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
@@ -259,18 +327,30 @@
                 document.getElementById('login-btn').textContent = "ログイン";
             }
         });
+        
         // --- 状態管理 ---
         let board = null;
-        let game = new Chess();
-        let myColor = 'white'; // 'white' or 'black' (自分が常に手前)
+        let game = new window.Chess();
+        let myColor = 'white';
         let aiParams = { skill: 20, time: 3000, blunder: 0.10 };
         
         let isWaitingForAi = false;
         let sfWorker = null;
+        let currentCandidates = []; // AIの候補手Top3
         
-        // 戦績ロード
-        let stats = JSON.parse(localStorage.getItem('stealth_stats')) || { wins: 0, losses: 0, draws: 0 };
-        updateStatsUI();
+        // 棋譜ナビゲーション用
+        let gameHistoryFEN = [];
+        let currentViewIndex = -1; // -1なら最新状態
+        
+        // 戦績ロード＆グラフ用
+        let stats = JSON.parse(localStorage.getItem('stealth_stats')) || { wins: 0, losses: 0, draws: 0, accuracyHistory: [] };
+        let accuracyChart = null;
+
+        // UI初期化
+        window.addEventListener('DOMContentLoaded', () => {
+            window.updateStatsUI();
+            window.initAccuracyChart();
+        });
 
         // --- UI管理 ---
         window.showScreen = function(screenId) {
@@ -296,12 +376,86 @@
             document.getElementById('stat-wins').textContent = stats.wins;
             document.getElementById('stat-losses').textContent = stats.losses;
             document.getElementById('stat-draws').textContent = stats.draws;
+            
+            if (stats.accuracyHistory && stats.accuracyHistory.length > 0) {
+                const recent = stats.accuracyHistory.slice(-10);
+                const avg = recent.reduce((a, b) => a + b, 0) / recent.length;
+                document.getElementById('stat-accuracy').textContent = avg.toFixed(1);
+            } else {
+                document.getElementById('stat-accuracy').textContent = "0.0";
+            }
+        };
+
+        window.initAccuracyChart = function() {
+            const ctx = document.getElementById('accuracy-chart');
+            if (!ctx) return;
+            const dataPts = (stats.accuracyHistory || []).slice(-15);
+            
+            if (accuracyChart) accuracyChart.destroy();
+            accuracyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: dataPts.map((_, i) => `#${i+1}`),
+                    datasets: [{
+                        label: 'AI一致率(%)',
+                        data: dataPts,
+                        borderColor: '#818cf8', backgroundColor: 'rgba(129, 140, 248, 0.2)',
+                        borderWidth: 2, pointRadius: 3, fill: true, tension: 0.3
+                    }]
+                },
+                options: {
+                    responsive: true, maintainAspectRatio: false,
+                    scales: {
+                        x: { display: false },
+                        y: { min: 0, max: 100, ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#334155' } }
+                    },
+                    plugins: { legend: { display: false } }
+                }
+            });
         };
 
         window.logAi = function(msg) {
             const logBox = document.getElementById('ai-log');
             logBox.innerHTML = `> ${msg}<br>` + logBox.innerHTML;
         };
+
+        // --- 形勢ゲージ＆候補手のUI更新 ---
+        function updateEvalBarUI(scoreCp) {
+            const evalEl = document.getElementById('eval-score');
+            const barFill = document.getElementById('eval-bar-fill');
+            
+            // スコア表示
+            let displayScore = scoreCp / 100;
+            if (displayScore > 0) evalEl.innerHTML = `<span class="text-emerald-400">+${displayScore.toFixed(2)}</span>`;
+            else if (displayScore < 0) evalEl.innerHTML = `<span class="text-red-400">${displayScore.toFixed(2)}</span>`;
+            else evalEl.innerHTML = `<span class="text-gray-400">0.00</span>`;
+            
+            // バーの高さ計算 (白視点。+5で白Max、-5で黒Maxとする)
+            // height % は白の優勢度合い (100%が白完全勝利)
+            let winProb = 50 + (displayScore * 10);
+            if (winProb > 100) winProb = 100;
+            if (winProb < 0) winProb = 0;
+            
+            barFill.style.height = `${winProb}%`;
+            if (winProb > 55) barFill.style.backgroundColor = '#f8fafc'; // 白優勢
+            else if (winProb < 45) barFill.style.backgroundColor = '#0f172a'; // 黒優勢
+            else barFill.style.backgroundColor = '#94a3b8'; // 互角
+        }
+
+        function updateCandidatesUI() {
+            const listEl = document.getElementById('candidates-list');
+            listEl.innerHTML = '';
+            for (let i = 0; i < 3; i++) {
+                const cand = currentCandidates[i];
+                if (cand) {
+                    let dispScore = cand.type === 'mate' ? `M${cand.score}` : (cand.score > 0 ? `+${(cand.score/100).toFixed(2)}` : (cand.score/100).toFixed(2));
+                    let colorClass = cand.score > 50 ? 'text-emerald-400' : (cand.score < -50 ? 'text-red-400' : 'text-gray-300');
+                    listEl.innerHTML += `<div class="flex justify-between items-center bg-gray-800/80 px-2 py-1 rounded border border-gray-700 text-xs font-mono"><span class="text-gray-400">${i+1}. <span class="text-indigo-300 font-bold ml-1">${cand.move}</span></span><span class="${colorClass}">${dispScore}</span></div>`;
+                } else {
+                    listEl.innerHTML += `<div class="flex justify-between items-center bg-gray-800/30 px-2 py-1 rounded border border-gray-700/50 text-xs"><span class="text-gray-600">${i+1}. -</span><span class="text-gray-600">-</span></div>`;
+                }
+            }
+        }
 
         // --- Stockfish (AIエンジン) 初期化 ---
         window.initEngine = function() {
@@ -311,94 +465,191 @@
             const blob = new Blob([sfCode], {type: 'application/javascript'});
             sfWorker = new Worker(URL.createObjectURL(blob));
 
+            // MultiPVを3に設定 (候補手を3つ出す)
+            sfWorker.postMessage('setoption name MultiPV value 3');
+
             sfWorker.onmessage = function(event) {
                 const line = event.data;
                 
-                if (line.includes('info depth') && line.includes('score cp')) {
-                    const match = line.match(/score cp (-?\d+)/);
-                    if (match) {
-                        let score = parseInt(match[1]) / 100;
-                        if (game.turn() === 'b') score = -score; 
+                // MultiPVの解析
+                if (line.includes('info depth') && line.includes('multipv')) {
+                    const pvMatch = line.match(/multipv (\d+).*?score (cp|mate) (-?\d+).*?pv ([a-h][1-8][a-h][1-8][qrbn]?)/);
+                    if (pvMatch) {
+                        const index = parseInt(pvMatch[1]) - 1; // 0, 1, 2
+                        const type = pvMatch[2];
+                        let score = parseInt(pvMatch[3]);
+                        const move = pvMatch[4];
+
+                        if (game.turn() === 'b') score = -score; // 常に白視点に補正
                         
-                        const evalEl = document.getElementById('eval-score');
-                        if (score > 0) evalEl.innerHTML = `<span class="text-emerald-400">+${score.toFixed(2)}</span>`;
-                        else if (score < 0) evalEl.innerHTML = `<span class="text-red-400">${score.toFixed(2)}</span>`;
-                        else evalEl.innerHTML = `<span class="text-gray-400">0.00</span>`;
+                        currentCandidates[index] = { move, score, type };
+                        
+                        // 1番目の候補手で形勢ゲージを更新
+                        if (index === 0) updateEvalBarUI(score);
+                        // リストの描画更新
+                        updateCandidatesUI();
                     }
                 }
 
+                // 最終決定手
                 if (line.startsWith('bestmove')) {
                     isWaitingForAi = false;
-                    const match = line.match(/^bestmove ([a-h][1-8])([a-h][1-8])([qrbn])?/);
-                    if (match) {
-                        const fromSq = match[1];
-                        const toSq = match[2];
-                        const isBlunder = Math.random() < aiParams.blunder;
+                    const match = line.match(/^bestmove ([a-h][1-8][a-h][1-8][qrbn]?)/);
+                    if (match && currentCandidates[0]) {
+                        // バレ対策: 次善手（2番目）を選ぶか判定
+                        let chosen = currentCandidates[0];
+                        const isBlunder = (Math.random() < aiParams.blunder) && currentCandidates[1];
+                        if (isBlunder) chosen = currentCandidates[1];
+
+                        const fromSq = chosen.move.substring(0, 2);
+                        const toSq = chosen.move.substring(2, 4);
+                        
                         const highlightClass = isBlunder ? 'highlight-alt' : 'highlight-best';
                         
-                        $('.square-55d63').removeClass('highlight-best highlight-alt');
-                        $('.square-' + fromSq).addClass(highlightClass);
-                        $('.square-' + toSq).addClass(highlightClass);
-                        
-                        window.logAi(isBlunder ? `【次善手】人間らしく ${fromSq} → ${toSq} を推奨。` : `【最善手】${fromSq} → ${toSq} を指してください。`);
+                        // ナビゲーション等で過去を見ている時はハイライトしない
+                        if (currentViewIndex === -1) {
+                            $('.square-55d63').removeClass('highlight-best highlight-alt');
+                            $('.square-' + fromSq).addClass(highlightClass);
+                            $('.square-' + toSq).addClass(highlightClass);
+                            
+                            window.logAi(isBlunder ? `【次善手】人間らしく ${fromSq} → ${toSq} を推奨。` : `【最善手】${fromSq} → ${toSq} を指してください。`);
+                        }
                     }
                 }
             };
         };
 
+        // --- 盤面エディタ (Setup Modal) ---
+        let setupBoardObj = null;
+        window.openSetupModal = function() {
+            document.getElementById('modal-setup').classList.remove('hidden');
+            if (!setupBoardObj) {
+                setupBoardObj = window.Chessboard('setup-board', {
+                    dropOffBoard: 'trash', sparePieces: true, position: game.fen().split(' ')[0]
+                });
+            } else {
+                setupBoardObj.position(game.fen().split(' ')[0]);
+            }
+            
+            // 現在のステータスをフォームに入れる
+            const parts = game.fen().split(' ');
+            document.getElementById('setup-turn').value = parts[1] || 'w';
+            
+            const castling = parts[2] || '-';
+            document.getElementById('setup-wk').checked = castling.includes('K');
+            document.getElementById('setup-wq').checked = castling.includes('Q');
+            document.getElementById('setup-bk').checked = castling.includes('k');
+            document.getElementById('setup-bq').checked = castling.includes('q');
+            
+            document.getElementById('setup-ep').value = parts[3] || '-';
+            document.getElementById('setup-half').value = parts[4] || '0';
+            document.getElementById('setup-full').value = parts[5] || '1';
+        };
+
+        window.closeSetupModal = () => document.getElementById('modal-setup').classList.add('hidden');
+        window.clearSetupBoard = () => setupBoardObj.clear();
+        window.resetSetupBoard = () => setupBoardObj.start();
+
+        window.applySetupBoard = function() {
+            // フォームからFEN文字列を構築
+            const pos = setupBoardObj.fen();
+            const turn = document.getElementById('setup-turn').value;
+            let castling = '';
+            if (document.getElementById('setup-wk').checked) castling += 'K';
+            if (document.getElementById('setup-wq').checked) castling += 'Q';
+            if (document.getElementById('setup-bk').checked) castling += 'k';
+            if (document.getElementById('setup-bq').checked) castling += 'q';
+            if (castling === '') castling = '-';
+            
+            const ep = document.getElementById('setup-ep').value.trim() || '-';
+            const half = document.getElementById('setup-half').value || '0';
+            const full = document.getElementById('setup-full').value || '1';
+            
+            const customFen = `${pos} ${turn} ${castling} ${ep} ${half} ${full}`;
+            
+            const testGame = new window.Chess();
+            const valid = testGame.load(customFen);
+            if (!valid) {
+                alert("不正な盤面・設定です。キングがいない、またはアンパッサンの指定が間違っている可能性があります。");
+                return;
+            }
+            
+            game.load(customFen);
+            myColor = turn === 'w' ? 'white' : 'black';
+            window.startGame(myColor, true); // true = カスタム開始フラグ
+            window.closeSetupModal();
+        };
+
+
         // --- ゲーム進行管理 ---
-        window.startGame = (color) => {
+        window.startGame = (color, isCustom = false) => {
             myColor = color;
-            game.reset();
+            if (!isCustom) game.reset();
+            
+            gameHistoryFEN = [game.fen()];
+            currentViewIndex = -1;
+            currentCandidates = [];
+
             window.initEngine();
             window.showScreen('game');
             document.getElementById('ai-log').innerHTML = '';
-            window.logAi("アシストを開始しました。");
+            window.logAi(isCustom ? "カスタム盤面で開始しました。" : "アシストを開始しました。");
 
             const config = {
-                draggable: true,
-                position: 'start',
-                orientation: myColor,
+                draggable: true, position: game.fen(), orientation: myColor,
                 pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+                onDragStart: () => { if (currentViewIndex !== -1) return false; }, // 過去閲覧中は動かせない
                 onDrop: window.handleDrop,
-                onSnapEnd: () => board.position(game.fen())
+                onSnapEnd: () => { if (currentViewIndex === -1) board.position(game.fen()); }
             };
             
             if (board) board.destroy();
             board = window.Chessboard('board', config);
             
             window.updateTurnIndicator();
+            window.updateCandidatesUI(); // リセット
 
-            if (myColor === 'white') {
-                window.triggerAiAssist();
-            }
+            // AIに初期解析させる
+            const turnNow = game.turn() === 'w' ? 'white' : 'black';
+            if (turnNow === myColor) window.triggerAiAssist();
         };
 
         window.handleDrop = function(source, target) {
             if (source === target) return 'snapback';
+            if (currentViewIndex !== -1) return 'snapback'; // 過去閲覧中の操作ブロック
             
+            // 自分の手の場合、精度計算のためにAIの最善手（Top1）と一致したかチェック
+            let wasAccurate = false;
+            const turnColor = game.turn() === 'w' ? 'white' : 'black';
+            if (turnColor === myColor && currentCandidates[0]) {
+                const bestMoveStr = currentCandidates[0].move;
+                if (bestMoveStr.startsWith(source) && bestMoveStr.endsWith(target)) {
+                    wasAccurate = true;
+                }
+            }
+
             const move = game.move({ from: source, to: target, promotion: 'q' });
             if (move === null) return 'snapback'; 
+
+            // 履歴に保存
+            gameHistoryFEN.push(game.fen());
+            
+            // 精度をローカル保存 (自分が打った手のみ)
+            if (turnColor === myColor) {
+                if (!stats.accuracyHistory) stats.accuracyHistory = [];
+                stats.accuracyHistory.push(wasAccurate ? 100 : 0);
+            }
 
             $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
             
             const turnNow = game.turn() === 'w' ? 'white' : 'black';
 
-            // 👇 追加: チェックメイト等の自動判定
             if (game.game_over()) {
                 window.updateTurnIndicator();
                 if (game.in_checkmate()) {
-                    if (turnNow !== myColor) {
-                        alert("チェックメイト！あなたの勝ちです！");
-                        window.endGame('win');
-                    } else {
-                        alert("チェックメイト...あなたの負けです。");
-                        window.endGame('loss');
-                    }
-                } else {
-                    alert("引き分けです。");
-                    window.endGame('draw');
-                }
+                    if (turnNow !== myColor) { alert("チェックメイト！あなたの勝ちです！"); window.endGame('win'); } 
+                    else { alert("チェックメイト...あなたの負けです。"); window.endGame('loss'); }
+                } else { alert("引き分けです。"); window.endGame('draw'); }
                 return;
             }
             
@@ -409,14 +660,47 @@
             } else {
                 window.logAi(`あなたの手: ${source} → ${target}`);
             }
-
             window.updateTurnIndicator();
         };
 
+        // --- 棋譜ナビゲーション ---
+        window.navigateHistory = function(action) {
+            if (gameHistoryFEN.length <= 1) return;
+            
+            let maxIndex = gameHistoryFEN.length - 1;
+            let targetIndex = currentViewIndex === -1 ? maxIndex : currentViewIndex;
+
+            if (action === 'start') targetIndex = 0;
+            else if (action === 'prev') targetIndex = Math.max(0, targetIndex - 1);
+            else if (action === 'next') targetIndex = Math.min(maxIndex, targetIndex + 1);
+            else if (action === 'end') targetIndex = maxIndex;
+
+            if (targetIndex === maxIndex) {
+                // 最新状態に戻る
+                currentViewIndex = -1;
+                board.position(game.fen());
+                window.logAi("最新の局面に戻りました。");
+                // 解析を再開
+                const turnNow = game.turn() === 'w' ? 'white' : 'black';
+                if (turnNow === myColor) window.triggerAiAssist();
+            } else {
+                // 過去の局面を表示
+                currentViewIndex = targetIndex;
+                board.position(gameHistoryFEN[targetIndex]);
+                window.logAi(`局面 ${targetIndex} を閲覧中... (操作不可)`);
+                // 過去を見ている間はハイライト等を消し、AI思考を止める
+                sfWorker.postMessage('stop');
+                $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
+            }
+        };
+
         window.triggerAiAssist = function() {
-            if (game.game_over()) return;
+            if (game.game_over() || currentViewIndex !== -1) return;
             isWaitingForAi = true;
             window.logAi("🕵️ 相手の隙を解析中...");
+            
+            currentCandidates = [];
+            window.updateCandidatesUI();
             
             sfWorker.postMessage('stop');
             sfWorker.postMessage(`setoption name Skill Level value ${aiParams.skill}`);
@@ -435,25 +719,6 @@
             }
         };
 
-        window.undoMove = () => {
-            if (game.history().length === 0) return;
-            
-            sfWorker.postMessage('stop');
-            isWaitingForAi = false;
-
-            game.undo();
-            board.position(game.fen());
-            $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
-            
-            window.logAi("↩️ 盤面を1手戻しました。");
-            window.updateTurnIndicator();
-            
-            const turnNow = game.turn() === 'w' ? 'white' : 'black';
-            if (turnNow === myColor) {
-                window.triggerAiAssist();
-            }
-        };
-
         window.endGame = (result) => {
             if (result === 'win') stats.wins++;
             if (result === 'loss') stats.losses++;
@@ -461,6 +726,7 @@
             
             localStorage.setItem('stealth_stats', JSON.stringify(stats));
             window.updateStatsUI();
+            window.initAccuracyChart(); // グラフ再描画
             
             if (sfWorker) sfWorker.terminate();
             window.showScreen('home');
