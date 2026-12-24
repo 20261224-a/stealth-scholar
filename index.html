@@ -514,20 +514,15 @@
         window.initEngine = function() {
             if (sfWorker) sfWorker.terminate();
             
-            // 👇 セキュリティ制限を回避するため、Blobではなく直接Workerファイルを指定するか、
-            // CDNからBlobを作る際に CSP (Content Security Policy) エラーを回避する手法を使用
-            try {
-                sfWorker = new Worker('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');
-            } catch (e) {
-                // クロスオリジン制約で直接Workerが作れない場合のフォールバック
-                const workerScript = `importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`;
-                const blob = new Blob([workerScript], { type: 'application/javascript' });
-                sfWorker = new Worker(URL.createObjectURL(blob));
-            }
+            // 以前ちゃんと動いていた安定の方式に戻します
+            const sfCode = `importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`;
+            const blob = new Blob([sfCode], {type: 'application/javascript'});
+            sfWorker = new Worker(URL.createObjectURL(blob));
 
             // MultiPVを3に設定 (候補手を3つ出す)
             sfWorker.postMessage('setoption name MultiPV value 3');
 
+            // 👇 前回欠落してしまっていた、AIの計算結果を受け取る処理
             sfWorker.onmessage = function(event) {
                 const line = event.data;
                 
@@ -578,7 +573,7 @@
                 }
             };
         };
-
+        
         // --- 盤面エディタ (Setup Modal) ---
         let setupBoardObj = null;
         window.openSetupModal = function() {
@@ -588,7 +583,7 @@
                     dropOffBoard: 'trash', 
                     sparePieces: true, 
                     position: game.fen().split(' ')[0],
-                    // 👇 追加: 盤面エディターに駒の画像パスを指定
+                    // 👇 修正: 確実に画像が表示される正しいURLに戻しました
                     pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png'
                 });
             } else {
@@ -665,11 +660,12 @@
                 draggable: true, 
                 position: game.fen(), 
                 orientation: myColor,
-                pieceTheme: 'https://cdnjs.cloudflare.com/ajax/libs/chessboard-js/1.0.0/img/chesspieces/wikipedia/{piece}.png',
+                // 👇 修正: こちらも確実なURLに戻しました
+                pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
                 onDragStart: (source, piece) => { 
                     if (currentViewIndex !== -1 || justMovedByTap) return false; 
                     
-                    // 👇 修正: 自分の手番か、相手の手番かを問わず動かせるようにする（自分が相手の手を代行入力するため）
+                    // 自分の手番か、相手の手番かを問わず動かせるようにする
                     const turnNow = game.turn() === 'w' ? 'white' : 'black';
                     if (piece.search(/^b/) !== -1 && turnNow === 'white') return false;
                     if (piece.search(/^w/) !== -1 && turnNow === 'black') return false;
@@ -692,8 +688,7 @@
             window.updateTurnIndicator();
             window.updateCandidatesUI();
 
-            // 👇 修正: 「奥側（相手）の番」から始まる場合も、最初は相手の入力を待つためAIは起動しない。
-            // 自分が「手前（自分の番）」から始まる場合のみAIを即座に起動する。
+            // 最初は相手の入力を待つか、自分の番ならAIを起動する
             const turnNow = game.turn() === 'w' ? 'white' : 'black';
             if (turnNow === myColor) {
                 window.triggerAiAssist();
