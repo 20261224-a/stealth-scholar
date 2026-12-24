@@ -384,9 +384,12 @@
                         justMovedByTap = true;
                         setTimeout(() => { justMovedByTap = false; }, 300);
                         
-                        // 移動処理
-                        window.handleDrop(selectedSquare, square);
-                        if (currentViewIndex === -1) board.position(game.fen());
+                        // 👇 修正: 移動処理を行い、エラーが起きても確実に盤面の駒を移動先へ更新する
+                        const dropResult = window.handleDrop(selectedSquare, square);
+                        if (dropResult !== 'snapback' && currentViewIndex === -1) {
+                            board.position(game.fen());
+                        }
+                        
                         selectedSquare = null;
                         $('.square-55d63').removeClass('highlight-selected');
                         return;
@@ -404,7 +407,7 @@
                 }
             }, true);
         });
-
+        
         // --- UI管理 ---
         window.showScreen = function(screenId) {
             document.getElementById('screen-home').classList.add('hidden');
@@ -698,54 +701,88 @@
         };
 
         window.handleDrop = function(source, target) {
-            if (source === target) return 'snapback';
-            if (currentViewIndex !== -1) return 'snapback'; 
-            
-            const turnBeforeMove = game.turn() === 'w' ? 'white' : 'black';
-            
-            // 👇 修正: 自分が打つべき手だった場合のみ精度を計算
-            let wasAccurate = false;
-            if (turnBeforeMove === myColor && currentCandidates[0]) {
-                const bestMoveStr = currentCandidates[0].move;
-                if (bestMoveStr.startsWith(source) && bestMoveStr.endsWith(target)) {
-                    wasAccurate = true;
+            try {
+                if (source === target) return 'snapback';
+                if (currentViewIndex !== -1) return 'snapback'; 
+                
+                const turnBeforeMove = game.turn() === 'w' ? 'white' : 'black';
+                
+                let wasAccurate = false;
+                if (turnBeforeMove === myColor && currentCandidates && currentCandidates.length > 0 && currentCandidates[0]) {
+                    const bestMoveStr = currentCandidates[0].move;
+                    if (bestMoveStr && bestMoveStr.startsWith(source) && bestMoveStr.endsWith(target)) {
+                        wasAccurate = true;
+                    }
                 }
-            }
 
-            const move = game.move({ from: source, to: target, promotion: 'q' });
-            if (move === null) return 'snapback'; 
+                const move = game.move({ from: source, to: target, promotion: 'q' });
+                if (move === null) return 'snapback'; 
 
-            gameHistoryFEN.push(game.fen());
-            
-            if (turnBeforeMove === myColor) {
-                if (!stats.accuracyHistory) stats.accuracyHistory = [];
-                stats.accuracyHistory.push(wasAccurate ? 100 : 0);
-            }
+                gameHistoryFEN.push(game.fen());
+                
+                if (turnBeforeMove === myColor) {
+                    if (!stats.accuracyHistory) stats.accuracyHistory = [];
+                    stats.accuracyHistory.push(wasAccurate ? 100 : 0);
+                }
 
-            $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
-            
-            const turnNowAfterMove = game.turn() === 'w' ? 'white' : 'black';
+                $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
+                
+                const turnNowAfterMove = game.turn() === 'w' ? 'white' : 'black';
 
-            if (game.game_over()) {
-                window.updateTurnIndicator();
-                if (game.in_checkmate()) {
-                    if (turnNowAfterMove !== myColor) { alert("チェックメイト！あなたの勝ちです！"); window.endGame('win'); } 
-                    else { alert("チェックメイト...あなたの負けです。"); window.endGame('loss'); }
-                } else { alert("引き分けです。"); window.endGame('draw'); }
-                return;
+                if (game.game_over()) {
+                    setTimeout(() => window.updateTurnIndicator(), 10);
+                    setTimeout(() => {
+                        if (game.in_checkmate()) {
+                            if (turnNowAfterMove !== myColor) { alert("チェックメイト！あなたの勝ちです！"); window.endGame('win'); } 
+                            else { alert("チェックメイト...あなたの負けです。"); window.endGame('loss'); }
+                        } else { alert("引き分けです。"); window.endGame('draw'); }
+                    }, 200);
+                    return;
+                }
+                
+                // 動かした後の手番が「自分(myColor)」なら、AIを起動する
+                if (turnNowAfterMove === myColor) {
+                    $('.square-' + source).addClass('highlight-opp');
+                    $('.square-' + target).addClass('highlight-opp');
+                    
+                    // 👇 重要: 駒の描画を確実に終わらせてバグを回避するため、AIの起動をほんの少しだけ遅らせる
+                    setTimeout(() => {
+                        window.triggerAiAssist();
+                    }, 50);
+                } else {
+                    window.logAi(`あなたの手: ${source} → ${target}`);
+                }
+                
+                setTimeout(() => window.updateTurnIndicator(), 10);
+            } catch (error) {
+                window.logAi(`移動エラー: ${error.message}`);
+                return 'snapback';
             }
-            
-            // 👇 修正: 動かした後の手番が「自分(myColor)」なら、相手が動かし終わったということなので、AIを起動する
-            if (turnNowAfterMove === myColor) {
-                $('.square-' + source).addClass('highlight-opp');
-                $('.square-' + target).addClass('highlight-opp');
-                window.triggerAiAssist();
-            } else {
-                // 動かした後の手番が「相手」なら、自分が動かし終わったということ
-                window.logAi(`あなたの手: ${source} → ${target}`);
-            }
-            window.updateTurnIndicator();
         };
+
+        window.triggerAiAssist = function() {
+            try {
+                if (game.game_over() || currentViewIndex !== -1) return;
+                isWaitingForAi = true;
+                window.logAi("🕵️ 相手の隙を解析中...");
+                
+                currentCandidates = [];
+                window.updateCandidatesUI();
+                
+                if (!sfWorker) {
+                    window.logAi("【エラー】AIが読み込まれていません。");
+                    return;
+                }
+                
+                sfWorker.postMessage('stop');
+                sfWorker.postMessage(`setoption name Skill Level value ${aiParams.skill}`);
+                sfWorker.postMessage(`position fen ${game.fen()}`);
+                sfWorker.postMessage(`go movetime ${aiParams.time}`);
+            } catch (error) {
+                window.logAi(`【AIエラー】${error.message}`);
+            }
+        };
+
         // --- 棋譜ナビゲーション ---
         window.navigateHistory = function(action) {
             if (gameHistoryFEN.length <= 1) return;
@@ -759,36 +796,18 @@
             else if (action === 'end') targetIndex = maxIndex;
 
             if (targetIndex === maxIndex) {
-                // 最新状態に戻る
                 currentViewIndex = -1;
                 board.position(game.fen());
                 window.logAi("最新の局面に戻りました。");
-                // 解析を再開
                 const turnNow = game.turn() === 'w' ? 'white' : 'black';
                 if (turnNow === myColor) window.triggerAiAssist();
             } else {
-                // 過去の局面を表示
                 currentViewIndex = targetIndex;
                 board.position(gameHistoryFEN[targetIndex]);
                 window.logAi(`局面 ${targetIndex} を閲覧中... (操作不可)`);
-                // 過去を見ている間はハイライト等を消し、AI思考を止める
-                sfWorker.postMessage('stop');
+                if(sfWorker) sfWorker.postMessage('stop');
                 $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
             }
-        };
-
-        window.triggerAiAssist = function() {
-            if (game.game_over() || currentViewIndex !== -1) return;
-            isWaitingForAi = true;
-            window.logAi("🕵️ 相手の隙を解析中...");
-            
-            currentCandidates = [];
-            window.updateCandidatesUI();
-            
-            sfWorker.postMessage('stop');
-            sfWorker.postMessage(`setoption name Skill Level value ${aiParams.skill}`);
-            sfWorker.postMessage(`position fen ${game.fen()}`);
-            sfWorker.postMessage(`go movetime ${aiParams.time}`);
         };
 
         window.updateTurnIndicator = function() {
