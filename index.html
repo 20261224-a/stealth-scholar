@@ -61,11 +61,29 @@
             <span class="text-xl">🕵️</span>
             <span class="text-sm">Stealth Scholar</span>
         </div>
-        <div class="flex gap-2">
+        <div class="flex gap-2 items-center">
+            <button id="theme-toggle" class="p-1.5 rounded-full bg-gray-800 hover:bg-gray-700 transition">🌙</button>
+            <button id="btn-logout" class="hidden px-3 py-1 bg-red-900/50 text-red-300 hover:bg-red-800/50 rounded text-xs font-bold transition">ログアウト</button>
             <button id="btn-home" onclick="showScreen('home')" class="hidden px-3 py-1 bg-gray-800 hover:bg-gray-700 rounded text-xs font-bold transition">設定に戻る</button>
         </div>
     </header>
 
+    <!-- ========================================== -->
+    <!-- 画面0: ログイン画面 -->
+    <!-- ========================================== -->
+    <div id="screen-auth" class="flex-1 flex flex-col items-center justify-center p-6 w-full h-full absolute inset-0 bg-darkbg z-50 transition-opacity duration-300">
+        <div class="text-center mb-8">
+            <div class="text-5xl mb-4">🕵️</div>
+            <h1 class="text-2xl font-extrabold text-emerald-400 mb-2 tracking-tight">Stealth Scholar</h1>
+            <p class="text-xs text-gray-400 font-bold">チャットアプリのアカウントでログイン</p>
+        </div>
+        <div class="w-full max-w-sm space-y-4 bg-darkpanel p-6 rounded-2xl shadow-xl border border-gray-700">
+            <input type="email" id="auth-email" placeholder="メールアドレス" class="w-full p-3 bg-gray-900 border border-gray-700 rounded-xl focus:outline-none focus:border-emerald-500 text-sm text-gray-200">
+            <input type="password" id="auth-pass" placeholder="パスワード" class="w-full p-3 bg-gray-900 border border-gray-700 rounded-xl focus:outline-none focus:border-emerald-500 text-sm text-gray-200">
+            <button id="login-btn" class="w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-xl shadow-lg transition">ログイン</button>
+        </div>
+    </div>
+    
     <!-- ========================================== -->
     <!-- 画面1: ホーム画面 (設定・戦績) -->
     <!-- ========================================== -->
@@ -166,16 +184,81 @@
                 <div id="ai-log" class="w-full bg-gray-900 text-emerald-400 text-xs font-mono p-2 rounded h-16 overflow-y-auto border border-gray-800 leading-relaxed shadow-inner">
                     盤面を初期化しました。
                 </div>
-                <div class="grid grid-cols-3 gap-2 mt-3">
-                    <button onclick="endGame('win')" class="py-2 bg-emerald-600/20 text-emerald-400 border border-emerald-600/50 rounded text-xs font-bold">勝ち</button>
-                    <button onclick="endGame('draw')" class="py-2 bg-gray-600/20 text-gray-400 border border-gray-600/50 rounded text-xs font-bold">引き分け</button>
-                    <button onclick="endGame('loss')" class="py-2 bg-red-600/20 text-red-400 border border-red-600/50 rounded text-xs font-bold">負け</button>
+                <div class="flex justify-between items-center mt-2 gap-2">
+                    <button onclick="endGame('win')" class="flex-1 py-1.5 bg-emerald-600/20 text-emerald-400 border border-emerald-600/50 rounded text-xs font-bold shadow-sm hover:bg-emerald-600/30 transition">🏆 勝ち</button>
+                    <button onclick="endGame('draw')" class="flex-1 py-1.5 bg-gray-600/20 text-gray-400 border border-gray-600/50 rounded text-xs font-bold shadow-sm hover:bg-gray-600/30 transition">🤝 引分</button>
+                    <button onclick="endGame('loss')" class="flex-1 py-1.5 bg-red-600/20 text-red-400 border border-red-600/50 rounded text-xs font-bold shadow-sm hover:bg-red-600/30 transition">💀 負け</button>
                 </div>
             </div>
         </div>
     </div>
 
-    <script>
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+        import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
+        import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+        // ※チャットアプリと同じ設定値を入れてください
+        const firebaseConfig = {
+            apiKey: "AIzaSyDf2_te0atlBQNSPu8fS4zt3KMeHAzgW74",
+            authDomain: "test-prep-app-7d1fe.firebaseapp.com",
+            projectId: "test-prep-app-7d1fe",
+            storageBucket: "test-prep-app-7d1fe.firebasestorage.app",
+            messagingSenderId: "762482946733",
+            appId: "1:762482946733:web:da97907b542ea70b4c4c24"
+        };
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+
+        // ダークモード切替処理
+        const themeToggleBtn = document.getElementById('theme-toggle');
+        themeToggleBtn.addEventListener('click', () => {
+            document.body.classList.toggle('dark');
+            const isDark = document.body.classList.contains('dark');
+            localStorage.setItem('stealth_theme', isDark ? 'dark' : 'light');
+            themeToggleBtn.textContent = isDark ? '🌙' : '☀️';
+        });
+        if (localStorage.getItem('stealth_theme') === 'light') {
+            document.body.classList.remove('dark');
+            themeToggleBtn.textContent = '☀️';
+        }
+
+        // ログイン処理
+        document.getElementById('login-btn').addEventListener('click', async () => {
+            const email = document.getElementById('auth-email').value;
+            const pass = document.getElementById('auth-pass').value;
+            const btn = document.getElementById('login-btn');
+            if (!email || !pass) return;
+            btn.textContent = "読込中...";
+            try { await signInWithEmailAndPassword(auth, email, pass); }
+            catch (err) { alert("ログイン失敗: " + err.message); btn.textContent = "ログイン"; }
+        });
+
+        document.getElementById('btn-logout').addEventListener('click', () => signOut(auth));
+
+        onAuthStateChanged(auth, async (user) => {
+            const authScreen = document.getElementById('screen-auth');
+            const homeScreen = document.getElementById('screen-home');
+            
+            if (user) {
+                // 停止フラグのチェック
+                const snap = await getDoc(doc(db, "chatApp_users", user.email));
+                if(snap.exists() && snap.data().isChessBanned) {
+                    alert("利用できません"); signOut(auth); return;
+                }
+                authScreen.classList.add('hidden');
+                homeScreen.classList.remove('hidden');
+                document.getElementById('btn-logout').classList.remove('hidden');
+            } else {
+                authScreen.classList.remove('hidden');
+                homeScreen.classList.add('hidden');
+                document.getElementById('screen-game').classList.add('hidden');
+                document.getElementById('btn-home').classList.add('hidden');
+                document.getElementById('btn-logout').classList.add('hidden');
+                document.getElementById('login-btn').textContent = "ログイン";
+            }
+        });
         // --- 状態管理 ---
         let board = null;
         let game = new Chess();
@@ -190,16 +273,16 @@
         updateStatsUI();
 
         // --- UI管理 ---
-        function showScreen(screenId) {
+        window.showScreen = function(screenId) {
             document.getElementById('screen-home').classList.add('hidden');
             document.getElementById('screen-game').classList.add('hidden');
             document.getElementById('btn-home').classList.add('hidden');
             
             document.getElementById(`screen-${screenId}`).classList.remove('hidden');
             if (screenId === 'game') document.getElementById('btn-home').classList.remove('hidden');
-        }
+        };
 
-        function updateSliders() {
+        window.updateSliders = function() {
             aiParams.skill = parseInt(document.getElementById('slider-skill').value);
             aiParams.time = parseInt(document.getElementById('slider-time').value);
             aiParams.blunder = parseInt(document.getElementById('slider-blunder').value) / 100;
@@ -207,21 +290,21 @@
             document.getElementById('val-skill').textContent = `${aiParams.skill} ${aiParams.skill === 20 ? '(最強)' : ''}`;
             document.getElementById('val-time').textContent = `${aiParams.time}ms`;
             document.getElementById('val-blunder').textContent = `${Math.round(aiParams.blunder * 100)}%`;
-        }
+        };
 
-        function updateStatsUI() {
+        window.updateStatsUI = function() {
             document.getElementById('stat-wins').textContent = stats.wins;
             document.getElementById('stat-losses').textContent = stats.losses;
             document.getElementById('stat-draws').textContent = stats.draws;
-        }
+        };
 
-        function logAi(msg) {
+        window.logAi = function(msg) {
             const logBox = document.getElementById('ai-log');
             logBox.innerHTML = `> ${msg}<br>` + logBox.innerHTML;
-        }
+        };
 
         // --- Stockfish (AIエンジン) 初期化 ---
-        function initEngine() {
+        window.initEngine = function() {
             if (sfWorker) sfWorker.terminate();
             
             const sfCode = `importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`;
@@ -231,12 +314,11 @@
             sfWorker.onmessage = function(event) {
                 const line = event.data;
                 
-                // 評価値の抽出と表示
                 if (line.includes('info depth') && line.includes('score cp')) {
                     const match = line.match(/score cp (-?\d+)/);
                     if (match) {
                         let score = parseInt(match[1]) / 100;
-                        if (game.turn() === 'b') score = -score; // 白視点に統一
+                        if (game.turn() === 'b') score = -score; 
                         
                         const evalEl = document.getElementById('eval-score');
                         if (score > 0) evalEl.innerHTML = `<span class="text-emerald-400">+${score.toFixed(2)}</span>`;
@@ -245,15 +327,12 @@
                     }
                 }
 
-                // 最善手の受信
                 if (line.startsWith('bestmove')) {
                     isWaitingForAi = false;
                     const match = line.match(/^bestmove ([a-h][1-8])([a-h][1-8])([qrbn])?/);
                     if (match) {
                         const fromSq = match[1];
                         const toSq = match[2];
-                        
-                        // バレ対策: 設定確率で「次善手」を選ぶ演出（※実際にはここでは視覚的ハイライトの色を変えるだけ。より高度にするならMultiPVを使用）
                         const isBlunder = Math.random() < aiParams.blunder;
                         const highlightClass = isBlunder ? 'highlight-alt' : 'highlight-best';
                         
@@ -261,78 +340,91 @@
                         $('.square-' + fromSq).addClass(highlightClass);
                         $('.square-' + toSq).addClass(highlightClass);
                         
-                        logAi(isBlunder ? `【次善手】人間らしく ${fromSq} → ${toSq} を推奨。` : `【最善手】${fromSq} → ${toSq} を指してください。`);
-                        
-                        // ※自動で動かすのではなく、画面にハイライトを残してユーザーの手動入力を待つ
+                        window.logAi(isBlunder ? `【次善手】人間らしく ${fromSq} → ${toSq} を推奨。` : `【最善手】${fromSq} → ${toSq} を指してください。`);
                     }
                 }
             };
-        }
+        };
 
         // --- ゲーム進行管理 ---
         window.startGame = (color) => {
             myColor = color;
             game.reset();
-            initEngine();
-            showScreen('game');
+            window.initEngine();
+            window.showScreen('game');
             document.getElementById('ai-log').innerHTML = '';
-            logAi("アシストを開始しました。");
+            window.logAi("アシストを開始しました。");
 
             const config = {
                 draggable: true,
                 position: 'start',
                 orientation: myColor,
                 pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
-                onDrop: handleDrop,
+                onDrop: window.handleDrop,
                 onSnapEnd: () => board.position(game.fen())
             };
             
             if (board) board.destroy();
             board = window.Chessboard('board', config);
             
-            updateTurnIndicator();
+            window.updateTurnIndicator();
 
-            // 自分が後手(黒)の場合は、相手の初手入力を待つ
             if (myColor === 'white') {
-                triggerAiAssist();
+                window.triggerAiAssist();
             }
         };
 
-        function handleDrop(source, target) {
+        window.handleDrop = function(source, target) {
             if (source === target) return 'snapback';
             
             const move = game.move({ from: source, to: target, promotion: 'q' });
-            if (move === null) return 'snapback'; // 違法手
+            if (move === null) return 'snapback'; 
 
             $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
             
             const turnNow = game.turn() === 'w' ? 'white' : 'black';
+
+            // 👇 追加: チェックメイト等の自動判定
+            if (game.game_over()) {
+                window.updateTurnIndicator();
+                if (game.in_checkmate()) {
+                    if (turnNow !== myColor) {
+                        alert("チェックメイト！あなたの勝ちです！");
+                        window.endGame('win');
+                    } else {
+                        alert("チェックメイト...あなたの負けです。");
+                        window.endGame('loss');
+                    }
+                } else {
+                    alert("引き分けです。");
+                    window.endGame('draw');
+                }
+                return;
+            }
             
-            // 相手が動かした直後なら、AIに最善手を探させる
             if (turnNow === myColor) {
                 $('.square-' + source).addClass('highlight-opp');
                 $('.square-' + target).addClass('highlight-opp');
-                triggerAiAssist();
+                window.triggerAiAssist();
             } else {
-                // 自分が動かした直後は、相手の入力を待つ
-                logAi(`あなたの手: ${source} → ${target}`);
+                window.logAi(`あなたの手: ${source} → ${target}`);
             }
 
-            updateTurnIndicator();
-        }
+            window.updateTurnIndicator();
+        };
 
-        function triggerAiAssist() {
+        window.triggerAiAssist = function() {
             if (game.game_over()) return;
             isWaitingForAi = true;
-            logAi("🕵️ 相手の隙を解析中...");
+            window.logAi("🕵️ 相手の隙を解析中...");
             
             sfWorker.postMessage('stop');
             sfWorker.postMessage(`setoption name Skill Level value ${aiParams.skill}`);
             sfWorker.postMessage(`position fen ${game.fen()}`);
             sfWorker.postMessage(`go movetime ${aiParams.time}`);
-        }
+        };
 
-        function updateTurnIndicator() {
+        window.updateTurnIndicator = function() {
             const isMyTurn = (game.turn() === 'w' && myColor === 'white') || (game.turn() === 'b' && myColor === 'black');
             if (isMyTurn) {
                 document.getElementById('turn-indicator-you').classList.remove('hidden');
@@ -341,7 +433,7 @@
                 document.getElementById('turn-indicator-you').classList.add('hidden');
                 document.getElementById('turn-indicator-opp').classList.remove('hidden');
             }
-        }
+        };
 
         window.undoMove = () => {
             if (game.history().length === 0) return;
@@ -349,18 +441,16 @@
             sfWorker.postMessage('stop');
             isWaitingForAi = false;
 
-            // 1手戻す（相手が間違えて動かした時の修正用）
             game.undo();
             board.position(game.fen());
             $('.square-55d63').removeClass('highlight-opp highlight-best highlight-alt');
             
-            logAi("↩️ 盤面を1手戻しました。");
-            updateTurnIndicator();
+            window.logAi("↩️ 盤面を1手戻しました。");
+            window.updateTurnIndicator();
             
-            // 戻した結果、自分のターンになったら再度解析
             const turnNow = game.turn() === 'w' ? 'white' : 'black';
             if (turnNow === myColor) {
-                triggerAiAssist();
+                window.triggerAiAssist();
             }
         };
 
@@ -370,10 +460,10 @@
             if (result === 'draw') stats.draws++;
             
             localStorage.setItem('stealth_stats', JSON.stringify(stats));
-            updateStatsUI();
+            window.updateStatsUI();
             
             if (sfWorker) sfWorker.terminate();
-            showScreen('home');
+            window.showScreen('home');
         };
     </script>
 </body>
