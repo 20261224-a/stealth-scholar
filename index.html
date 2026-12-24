@@ -476,7 +476,9 @@
         };
 
         // --- 形勢ゲージ＆候補手のUI更新 ---
-        function updateEvalBarUI(scoreCp) {
+        
+        // 👇 修正: function から window.〜 = function() に変更
+        window.updateEvalBarUI = function(scoreCp) {
             const evalEl = document.getElementById('eval-score');
             const barFill = document.getElementById('eval-bar-fill');
             
@@ -487,7 +489,6 @@
             else evalEl.innerHTML = `<span class="text-gray-400">0.00</span>`;
             
             // バーの高さ計算 (白視点。+5で白Max、-5で黒Maxとする)
-            // height % は白の優勢度合い (100%が白完全勝利)
             let winProb = 50 + (displayScore * 10);
             if (winProb > 100) winProb = 100;
             if (winProb < 0) winProb = 0;
@@ -496,9 +497,10 @@
             if (winProb > 55) barFill.style.backgroundColor = '#f8fafc'; // 白優勢
             else if (winProb < 45) barFill.style.backgroundColor = '#0f172a'; // 黒優勢
             else barFill.style.backgroundColor = '#94a3b8'; // 互角
-        }
+        };
 
-        function updateCandidatesUI() {
+        // 👇 修正: function から window.〜 = function() に変更
+        window.updateCandidatesUI = function() {
             const listEl = document.getElementById('candidates-list');
             listEl.innerHTML = '';
             for (let i = 0; i < 3; i++) {
@@ -511,13 +513,12 @@
                     listEl.innerHTML += `<div class="flex justify-between items-center bg-gray-800/30 px-2 py-1 rounded border border-gray-700/50 text-xs"><span class="text-gray-600">${i+1}. -</span><span class="text-gray-600">-</span></div>`;
                 }
             }
-        }
+        };
 
         // --- Stockfish (AIエンジン) 初期化 ---
         window.initEngine = function() {
             if (sfWorker) sfWorker.terminate();
             
-            // 以前ちゃんと動いていた安定の方式に戻します
             const sfCode = `importScripts('https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js');`;
             const blob = new Blob([sfCode], {type: 'application/javascript'});
             sfWorker = new Worker(URL.createObjectURL(blob));
@@ -525,7 +526,6 @@
             // MultiPVを3に設定 (候補手を3つ出す)
             sfWorker.postMessage('setoption name MultiPV value 3');
 
-            // 👇 前回欠落してしまっていた、AIの計算結果を受け取る処理
             sfWorker.onmessage = function(event) {
                 const line = event.data;
                 
@@ -542,10 +542,9 @@
                         
                         currentCandidates[index] = { move, score, type };
                         
-                        // 1番目の候補手で形勢ゲージを更新
-                        if (index === 0) updateEvalBarUI(score);
-                        // リストの描画更新
-                        updateCandidatesUI();
+                        // 👇 修正: 呼び出し時に window. を付与
+                        if (index === 0) window.updateEvalBarUI(score);
+                        window.updateCandidatesUI();
                     }
                 }
 
@@ -554,7 +553,6 @@
                     isWaitingForAi = false;
                     const match = line.match(/^bestmove ([a-h][1-8][a-h][1-8][qrbn]?)/);
                     if (match && currentCandidates[0]) {
-                        // バレ対策: 次善手（2番目）を選ぶか判定
                         let chosen = currentCandidates[0];
                         const isBlunder = (Math.random() < aiParams.blunder) && currentCandidates[1];
                         if (isBlunder) chosen = currentCandidates[1];
@@ -564,7 +562,6 @@
                         
                         const highlightClass = isBlunder ? 'highlight-alt' : 'highlight-best';
                         
-                        // ナビゲーション等で過去を見ている時はハイライトしない
                         if (currentViewIndex === -1) {
                             $('.square-55d63').removeClass('highlight-best highlight-alt');
                             $('.square-' + fromSq).addClass(highlightClass);
