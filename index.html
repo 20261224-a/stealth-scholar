@@ -267,7 +267,7 @@
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
         import { getAuth, signInWithEmailAndPassword, onAuthStateChanged, signOut } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-auth.js";
-        import { getFirestore, doc, getDoc } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+        import { getFirestore, doc, getDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
 
         // ※チャットアプリと同じ設定値を入れてください
         const firebaseConfig = {
@@ -309,8 +309,9 @@
             } else if (type === 'maintenance') {
                 icon.textContent = '🚧';
                 title.textContent = 'メンテナンス中';
-                // 管理者が入力した改行を <br> に変換して表示
-                desc.innerHTML = customMsg ? customMsg.replace(/\n/g, '<br>') : '現在メンテナンス中です。<br>しばらくお待ちください。';
+                // エラー回避：確実に文字列として扱い、空欄の場合はデフォルト文章にする
+                const msgStr = typeof customMsg === 'string' ? customMsg : (customMsg ? String(customMsg) : '');
+                desc.innerHTML = msgStr ? msgStr.replace(/\n/g, '<br>') : '現在メンテナンス中です。<br>しばらくお待ちください。';
             }
         };
 
